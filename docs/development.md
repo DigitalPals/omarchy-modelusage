@@ -79,6 +79,9 @@ Omarchy's `Color` singleton is always imported as `qs.Commons as Commons` and us
 
 `qmllint` cannot resolve child properties of Omarchy's dynamic `QtObject` theme tokens, the injected `bar` object, or Quickshell's native `QProcess::ExitStatus` signal type from the supplied import tree. The harness disables those two warning categories, treats every other warning as a failure, and uses the live Quickshell contract as the authoritative compile/runtime check for the dynamic bindings.
 
-When developing from a symlink below `~/.config/omarchy/plugins/`, do not assume saving a file or rescanning plugins updates the running QML components. On this machine, the watcher does not watch the checkout behind that symlink, and a rescan did not reliably apply a nested component change. After validation, use `omarchy restart shell`, confirm a new shell PID, reopen the affected view, and inspect the actual result. See [AGENTS.md](../AGENTS.md) for the verified live-application procedure.
+A headless test exercises an isolated shell. To verify a live installation, use the desktop
+user’s Wayland session and follow the [desktop checks](../AGENTS.md#verify-the-installed-omarchy-widget).
+They check the plugin link and shell PID before the restart and IPC afterwards. Inspect the
+affected panel after restarting because the shell can miss changes behind a symlink.
 
 Maintainers should follow the [release checklist](releasing.md) before tagging a version.
