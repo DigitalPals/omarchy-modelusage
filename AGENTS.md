@@ -5,66 +5,32 @@
 - Always answer concisely and in plain English: short sentences, everyday words, the answer first. Leave out filler,
   jargon and long lists unless someone asks for more detail.
 
-## Apply changes to the live widget
+## Where to verify a change
 
-This checkout is the installed Model Usage plugin on John's computer:
+Run `fast-test` in your development worktree. The Dragon has no installed Omarchy desktop.
+The Beast runs the QML checks on a private headless Wayland display. For a change to the
+desktop checks themselves, run `fast-test run -- tests/ci-qml /opt/omarchy` to exercise
+that environment. Report these as headless checks. Leave the desktop alone for code-only
+work or when asked to avoid a restart.
 
-```text
-~/.config/omarchy/plugins/digitalpals.model-usage
-  -> /home/john/Code/omarchy-modelusage
-```
+## Verify the installed Omarchy widget
 
-The plugin consists of QML, JavaScript, and Python. There is no plugin binary
-to compile. Updated files on disk do not prove that the running QML engine has
-loaded them.
+For a live change, use the actual desktop user's Wayland session. If it is unavailable,
+report which checks passed and that live verification is outstanding. Do not start a
+second shell or change the installed plugin link to make a development worktree live.
 
-For changes intended for the installed widget, complete implementation,
-appropriate validation, live application, and runtime verification before
-reporting success. Batch edits before restarting. If the user explicitly asks
-for code-only work or no restart, respect that and state that the running UI
-has not been updated.
-
-### Reliable procedure on this machine
-
-1. Confirm that the installed plugin resolves to the checkout being edited:
-
-   ```bash
-   readlink -f ~/.config/omarchy/plugins/digitalpals.model-usage
-   ```
-
-   If it is a separate copy or points elsewhere, resolve the installation
-   mismatch first; do not assume that editing this checkout changes that copy.
-
-2. Finish the changes and run `fast-test` (see Testing below): Python and JS
-   tests run here, QML lint and the QML contracts on The Beast. For a small
-   presentation-only change, also inspect the live result. The optional `MODEL_USAGE_LIVE_TESTS=1 ./tests/run` opens an
-   isolated test instance; passing it is not proof that the desktop's running
-   plugin was updated.
-
-3. Record the current desktop shell PID, then use the supported restart command:
-
-   ```bash
-   pgrep -a -u "$(id -u)" -f '(^|/)quickshell .*-p /usr/share/omarchy/shell$'
-   omarchy restart shell
-   ```
-
-   Use the active shell's config path if this installation changes. The Omarchy
-   restart command handles the session environment, shutdown, launch, and
-   readiness. Do not use `pkill quickshell`, start an extra shell by hand, or
-   delete caches speculatively. Do not use `omarchy refresh shell`: that resets
-   configuration and is not a restart. No root access is needed.
-
-4. Confirm a different desktop shell PID and responsive IPC:
-
-   ```bash
-   pgrep -a -u "$(id -u)" -f '(^|/)quickshell .*-p /usr/share/omarchy/shell$'
-   omarchy-shell shell ping
-   quickshell ipc -p /usr/share/omarchy/shell show
-   ```
-
-   `ping` must return `ok`, and the IPC listing must include
-   `digitalpals.model-usage`. These checks establish readiness, not correctness
-   of the displayed change.
+1. From the installed plugin checkout, confirm it contains the intended change. Compare
+   `git rev-parse HEAD` with the intended revision and inspect `git status --short` for
+   local edits. Stop if the installed files differ from the ones you tested.
+2. Run `previous=$(scripts/check-desktop.sh)` and check that it succeeded. It checks the
+   session, tools and installed plugin path, then prints the running shell PID. If any
+   check fails, resolve the mismatch before restarting.
+3. After the final QML or JavaScript edit, run `omarchy restart shell` once. The command
+   handles session setup, shutdown and readiness. Avoid `pkill`, a second shell and
+   manual cache clearing.
+4. In the same terminal run `scripts/check-desktop.sh "$previous"`. It requires a new
+   PID, a successful shell ping and the widget's IPC target. This checks readiness.
+   Confirm the actual result in the next step.
 
 5. Reopen the affected view and verify the requested behavior in the actual
    desktop widget. For Costs:
@@ -96,33 +62,11 @@ has not been updated.
    call applied the change. Further QML/JS edits require another restart and
    verification after the final edit.
 
-### Why saving or rescanning is insufficient here
+### Why restart the shell?
 
-Verified on 2026-09-12:
-
-- `/usr/share/omarchy/bin/omarchy-launch-shell` starts Quickshell with
-  `QS_DISABLE_FILE_WATCHER=1`.
-- Omarchy's separate `inotifywait` plugin watcher watches
-  `~/.config/omarchy/plugins`, but its registered watches did not include this
-  checkout's directory behind the symlink.
-- `omarchy-shell shell rescanPlugins` returned without an error, but did not
-  reliably apply the edited nested `UsageCosts.qml` component. The subsequent
-  IPC target check also did not establish that the visible component changed.
-- A full `omarchy restart shell`, followed by reopening Costs, loaded the
-  updated component. A screenshot confirmed the informational box was absent.
-
-Use a full restart as the default for applying this plugin's QML/JS changes on
-this setup. Rescanning is useful for plugin discovery, but is not sufficient
-evidence of live code replacement. Do not rely on generic hot-reload guidance
-when it conflicts with these observed results.
-
-## Privileged commands
-
-John has passwordless sudo. For authorized work that needs root, use `sudo -n`.
-Use `pkexec` only if sudo explicitly requires password authentication and no
-interactive terminal is available. Leave commands that handle their own
-privilege elevation unwrapped. The plugin's collectors and shell restart do
-not need root.
+The Omarchy file watcher can miss changes behind a plugin symlink. Rescanning plugins
+can find the plugin while the running shell still displays stale QML. Restart as the
+desktop user. The collectors and shell restart require no root access.
 
 ## Testing (fast testing)
 - After a change, run `fast-test` in the repository folder. It tests only what changed since `main` (commits,
