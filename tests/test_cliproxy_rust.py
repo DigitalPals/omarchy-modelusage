@@ -37,7 +37,7 @@ def proxy_server(document=None, legacy_status=401, native_status=200, usage_stat
             requests.append((self.command, self.path))
             if self.headers.get("Authorization") != "Bearer test-management-key":
                 status, payload = 401, {"error": "unauthorized"}
-            elif self.path == "/v0/management/auth-files":
+            elif self.path == "/v8/management/credentials":
                 status, payload = legacy_status, {"error": "unsupported"}
             elif self.path == "/api/accounts":
                 status, payload = native_status, document if document is not None else fixture("cliproxy-rust-accounts.json")
@@ -176,7 +176,7 @@ class RustIntegrationTests(unittest.TestCase):
         with proxy_server(legacy_status=500) as (url, requests):
             with self.assertRaises(usage.ProviderFailure):
                 connection.ProxyClient(url, "test-management-key", "go").accounts(2)
-            self.assertEqual(requests, [("GET", "/v0/management/auth-files")])
+            self.assertEqual(requests, [("GET", "/v8/management/credentials")])
         with proxy_server(native_status=500) as (url, requests):
             with self.assertRaises(usage.ProviderFailure):
                 connection.ProxyClient(url, "test-management-key").accounts(2)
@@ -248,7 +248,7 @@ class RustIntegrationTests(unittest.TestCase):
             self.assertEqual(next(p for p in activity["providers"] if p["id"] == "claude")["status"], "ambiguous")
             self.assertNotIn("test-management-key", output)
             self.assertNotIn("file:", output)
-            self.assertTrue(all(method == "GET" and path in ("/api/accounts", "/v0/management/auth-files") for method, path in requests))
+            self.assertTrue(all(method == "GET" and path in ("/api/accounts", "/v8/management/credentials") for method, path in requests))
 
 RESET_QUOTE = "3f1c2a9e-8b7d-4c6e-9f0a-1b2c3d4e5f60"
 
@@ -422,7 +422,7 @@ def fusebox_reset_server(view=None, post=None, accounts=None):
 
         def do_GET(self):
             requests.append(("GET", self.path, None))
-            if self.path == "/v0/management/auth-files":
+            if self.path == "/v8/management/credentials":
                 return self.reply(401, {})
             if self.path == "/api/accounts":
                 return self.reply(200, accounts if accounts is not None else [full_claude(), fixture("cliproxy-rust-accounts.json")[2]])

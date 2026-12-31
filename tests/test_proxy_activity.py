@@ -74,7 +74,7 @@ class ActivityTests(unittest.TestCase):
 
             def do_GET(self):
                 requests.append(self.path)
-                if self.path == "/v0/management/auth-files":
+                if self.path == "/v8/management/credentials":
                     assert self.headers["Authorization"] == "Bearer management-secret"
                     self.reply({"files": ENTRIES})
                 elif self.path in ("/api/v1/status", "/api/v1/usage/identities"):
@@ -101,7 +101,7 @@ class ActivityTests(unittest.TestCase):
                 password.write_text("keeper-secret"); password.chmod(0o600)
                 url = f"http://127.0.0.1:{server.server_port}"
                 self.assertEqual(len(activity.collect(url, key, url, password, 3, "go")), 1)
-                self.assertEqual(requests, ["/v0/management/auth-files", "/api/v1/auth/login", "/api/v1/status",
+                self.assertEqual(requests, ["/v8/management/credentials", "/api/v1/auth/login", "/api/v1/status",
                                             "/api/v1/usage/identities", "/api/v1/auth/logout"])
                 healthy[0] = False
                 with self.assertRaises(activity.keeper.KeeperError):
@@ -110,6 +110,6 @@ class ActivityTests(unittest.TestCase):
                 requests.clear()
                 healthy[0] = True
                 activity.collect(url, key, url, password, 3)
-                self.assertEqual(requests[:2], ["/api/accounts", "/v0/management/auth-files"])
+                self.assertEqual(requests[:2], ["/api/accounts", "/v8/management/credentials"])
         finally:
             server.shutdown(); server.server_close(); thread.join()

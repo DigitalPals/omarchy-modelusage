@@ -54,7 +54,8 @@ class CliProxyTests(unittest.TestCase):
             self.assertEqual(loaded["providers"]["antigravity"], [[1900000000, 25]])
 
     def test_urls_accept_dashboard_management_and_reverse_proxy_prefix(self):
-        for suffix in ("", "/", "/management.html", "/v0/management", "/v0/management/auth-files"):
+        for suffix in ("", "/", "/management.html", "/v8/management", "/v8/management/credentials",
+                       "/v0/management", "/v0/management/auth-files"):
             self.assertEqual(connection.server_url("https://proxy.test/prefix" + suffix), "https://proxy.test/prefix")
         for address in ("file:///tmp/key", "https://user:secret@proxy.test", "https://proxy.test?key=secret",
                         "https://proxy.test#secret", "https://proxy.test:bad", "https://proxy.test/%2e%2e",
@@ -212,8 +213,10 @@ class CliProxyTests(unittest.TestCase):
 
 
 @contextlib.contextmanager
-def proxy_server(redirect=False):
+def proxy_server(redirect=False, version="v8", accounts_status=200):
     calls = []
+    accounts, api_call = {"v8": ("/v8/management/credentials", "/v8/management/requests/api-call"),
+                          "v0": ("/v0/management/auth-files", "/v0/management/api-call")}[version]
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -226,14 +229,20 @@ def proxy_server(redirect=False):
                 self.send_header("Location", "/redirected")
                 self.end_headers()
                 return
-            if self.path != "/v0/management/auth-files":
+            if self.path != accounts:
                 self.send_error(404)
+                return
+            if accounts_status != 200:
+                self.send_error(accounts_status)
                 return
             self.reply(fixture("cliproxy-auth-files.json"))
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             calls.append((self.path, self.headers.get("Authorization"), body))
+            if self.path != api_call:
+                self.send_error(404)
+                return
             index = body["auth_index"]
             if index == "claude-expired":
                 self.reply({"status_code": 401, "body": "private-token"})
@@ -310,14 +319,14 @@ class CliProxyIntegrationTests(unittest.TestCase):
             # Fusebox's account list is probed first, then the Go account list
             # and five quota reads; no model or client-key requests.
             self.assertEqual(calls[0][0], "/api/accounts")
-            self.assertEqual(calls[1][0], "/v0/management/auth-files")
+            self.assertEqual(calls[1][0], "/v8/management/credentials")
             self.assertEqual(len(calls), 7)
             self.assertEqual(payload["proxyImplementation"], "go")
             self.assertEqual(payload["source"], "cliproxy")
             for path, authorization, body in calls:
                 self.assertEqual(authorization, "Bearer private-management-key")
                 if body:
-                    self.assertEqual(path, "/v0/management/api-call")
+                    self.assertEqual(path, "/v8/management/requests/api-call")
                     self.assertEqual(body["method"], "GET")
                     self.assertEqual(body["header"]["Authorization"], "Bearer $TOKEN$")
                     if body["auth_index"] == "codex-account":
@@ -328,12 +337,27 @@ class CliProxyIntegrationTests(unittest.TestCase):
             client = connection.ProxyClient(address, "private-management-key", "go")
             self.assertEqual(len(client.accounts(1)), len(fixture("cliproxy-auth-files.json")["files"]))
             self.assertEqual(client.implementation, "go")
-            self.assertEqual([call[0] for call in calls], ["/v0/management/auth-files"])
+            self.assertEqual([call[0] for call in calls], ["/v8/management/credentials"])
         with proxy_server() as (address, calls):
             client = connection.ProxyClient(address, "private-management-key", "rust")
             client.accounts(1)
             self.assertEqual(client.implementation, "go")
-            self.assertEqual([call[0] for call in calls], ["/api/accounts", "/v0/management/auth-files"])
+            self.assertEqual([call[0] for call in calls], ["/api/accounts", "/v8/management/credentials"])
+
+    def test_server_without_v8_routes_uses_v0_for_every_later_call(self):
+        with proxy_server(version="v0") as (address, calls):
+            client = usage.ProxyClient(address, "private-key", "go")
+            entry = next(row for row in client.accounts(2) if row.get("auth_index") == "codex-account")
+            client.usage(entry, "https://provider.test/usage", {}, 2)
+            client.accounts(2)
+        self.assertEqual([call[0] for call in calls], [
+            "/v8/management/credentials", "/v0/management/auth-files", "/v0/management/api-call", "/v0/management/auth-files"])
+
+    def test_v8_outage_does_not_switch_to_v0(self):
+        with proxy_server(accounts_status=500) as (address, calls):
+            with self.assertRaises(usage.ProviderFailure):
+                usage.ProxyClient(address, "private-key", "go").accounts(2)
+        self.assertEqual([call[0] for call in calls], ["/v8/management/credentials"])
 
     def test_management_redirect_does_not_forward_key(self):
         with proxy_server(redirect=True) as (address, calls):
