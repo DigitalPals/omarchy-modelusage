@@ -70,7 +70,7 @@
         "type": "string",
         "label": "Fusebox / CLIProxyAPI server URL",
         "defaultValue": "http://127.0.0.1:8317",
-        "description": "Server, management.html, or /v0/management URL for Limits. Costs reuses it for Fusebox history unless another server is set. HTTPS certificates are verified."
+        "description": "Server, management.html, or /v8/management URL for Limits. Costs reuses it for Fusebox history unless another server is set. HTTPS certificates are verified."
       },
       {
         "key": "proxyKeyFile",

@@ -23,7 +23,13 @@ from model_usage_common import ProviderFailure, clean_message, number
 
 DEFAULT_URL = "http://127.0.0.1:8317"
 # Dashboard and management API URLs are accepted and reduced to the server URL.
-MANAGEMENT_SUFFIXES = ("/management.html", "/v0/management/auth-files", "/v0/management")
+MANAGEMENT_SUFFIXES = ("/management.html", "/v8/management/credentials", "/v8/management",
+                       "/v0/management/auth-files", "/v0/management")
+# CLIProxyAPI plans to retire /v0/management on 2027-01-01. Versions before v8.0.0 serve only v0.
+MANAGEMENT_ROUTES = {
+    "v8": {"accounts": "/v8/management/credentials", "api-call": "/v8/management/requests/api-call"},
+    "v0": {"accounts": "/v0/management/auth-files", "api-call": "/v0/management/api-call"},
+}
 MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_SECRET_BYTES = 8192
 IMPLEMENTATIONS = ("go", "rust")
@@ -175,6 +181,7 @@ class ProxyClient:
         self.key = key
         self.preferred = implementation if implementation in IMPLEMENTATIONS else "auto"
         self.implementation = "auto"
+        self.management_api = "v8"
 
     @property
     def name(self) -> str:
@@ -188,8 +195,8 @@ class ProxyClient:
         if payload is not None:
             headers["Content-Type"] = "application/json"
             body = json.dumps(payload).encode("utf-8")
-        prefix = "/api/" if native else "/v0/management/"
-        request = urllib.request.Request(self.base_url + prefix + path, data=body, headers=headers)
+        route = "/api/" + path if native else MANAGEMENT_ROUTES[self.management_api][path]
+        request = urllib.request.Request(self.base_url + route, data=body, headers=headers)
         try:
             with open_url(request, timeout) as response:
                 raw = response.read(MAX_HTTP_RESPONSE_BYTES + 1)
@@ -261,8 +268,26 @@ class ProxyClient:
             return error
         return first if _rank(first) >= _rank(second) else second
 
+    def _go_inventory(self, timeout: float) -> Any:
+        """Read the account list and keep the API version that answered for later calls."""
+        deadline = time.monotonic() + timeout
+        try:
+            return self.request("accounts", timeout)
+        except ProviderFailure as error:
+            if self.management_api == "v0" or _status(error) not in ROUTE_ABSENT:
+                raise
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ProviderFailure("timeout", "CLIProxyAPI account discovery timed out.")
+        self.management_api = "v0"
+        try:
+            return self.request("accounts", remaining)
+        except ProviderFailure:
+            self.management_api = "v8"
+            raise
+
     def go_accounts(self, timeout: float) -> list[dict[str, Any]]:
-        payload = self.request("auth-files", timeout)
+        payload = self._go_inventory(timeout)
         if not isinstance(payload, dict) or not isinstance(payload.get("files"), list):
             raise ProviderFailure("malformed", "CLIProxyAPI returned an invalid account list.")
         self.implementation = "go"

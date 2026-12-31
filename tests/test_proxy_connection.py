@@ -35,7 +35,8 @@ def private_file(directory: str, text: str) -> Path:
 
 class SharedConnectionTests(unittest.TestCase):
     def test_every_backend_normalizes_urls_alike(self):
-        for address in ("https://Proxy.test/prefix/management.html", "https://Proxy.test/prefix/v0/management/"):
+        for address in ("https://Proxy.test/prefix/management.html", "https://Proxy.test/prefix/v0/management/",
+                        "https://Proxy.test/prefix/v8/management/"):
             self.assertEqual(connection.server_url(address), "https://Proxy.test/prefix")
             self.assertEqual(fusebox_costs.normalize_url(address), "https://proxy.test/prefix")
         self.assertEqual(keeper_client.normalize_url("https://keeper.test/k/api/v1/"), "https://keeper.test/k")
